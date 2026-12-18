@@ -504,11 +504,12 @@ def real_user_id(token=None, kind=None):
 # 请求
 # --------------------------------------------------------------------------
 
-def signed_request(path, token, kind, uid, method="GET", body=""):
+def signed_request(path, token, kind, uid, method="GET", body="", extra_params=None):
     """复刻客户端签名协议发请求；返回 (http_code, dict)。
 
     kind='oauth' 用 `Authorization: Bearer <token>`；
     kind='legacy-jwt' 用 `token` 头 + query 参数（旧客户端行为）。
+    extra_params 追加到 query 末尾并参与 yy 签名（如 credit/details 分页参数）。
     """
     ms = int(time.time() * 1000)
     sec = ms // 1000
@@ -524,6 +525,8 @@ def signed_request(path, token, kind, uid, method="GET", body=""):
         ("client", "desktop"),
         ("unix", str(ms)), ("token", token),
     ]
+    if extra_params:
+        params.extend(extra_params)
     full = "%s?%s" % (path, urllib.parse.urlencode(params))
     yy = hashlib.md5(("%s_%s%s%s" % (urllib.parse.quote(full), body,
                                      hashlib.md5(str(ms).encode()).hexdigest(),
@@ -556,6 +559,50 @@ def signed_request(path, token, kind, uid, method="GET", body=""):
         return -1, {"error": str(e)}
 
 
+def credit_details(token, kind, uid):
+    """查询积分明细并汇总未过期剩余积分；失败返回 None。"""
+    code, body = signed_request(
+        "/minimax-cloud/api/v1/credit/details", token, kind, uid,
+        extra_params=[
+            ("page_number", "1"),
+            ("page_size", "50"),
+            ("include_expired", "true"),
+        ],
+    )
+    if code != 200 or not isinstance(body, dict):
+        return None
+    details = body.get("details")
+    if not isinstance(details, list):
+        data = body.get("data")
+        details = data.get("details") if isinstance(data, dict) else None
+    if not isinstance(details, list):
+        return None
+    now_ms = int(time.time() * 1000)
+    remaining = 0.0
+    active = 0
+    for item in details:
+        if not isinstance(item, dict):
+            continue
+        try:
+            expire = int(item.get("expire_at_ms") or 0)
+        except Exception:
+            expire = 0
+        if expire and expire <= now_ms:
+            continue
+        try:
+            amount = float(item.get("remaining_amount") or 0)
+        except Exception:
+            amount = 0.0
+        if amount > 0:
+            remaining += amount
+            active += 1
+    return {
+        "remaining": int(remaining) if remaining == int(remaining) else round(remaining, 2),
+        "count": active,
+        "total_count": body.get("total_count"),
+    }
+
+
 def checkin(claim=False):
     token, kind = get_bearer_token()
     if not token:
@@ -582,8 +629,13 @@ def checkin(claim=False):
     if today is None:
         return 0, {"result": "INACTIVE", "report": "签到面板无今日项（可能活动未开启）"}
     if today.get("status") == 3:
-        return 0, {"result": "ALREADY", "report": "今日已签过（%s）" % streak_txt,
-                   "day_no": streak, "points": today.get("points")}
+        out = {"result": "ALREADY", "report": "今日已签过（%s）" % streak_txt,
+               "day_no": streak, "points": today.get("points")}
+        credits = credit_details(token, kind, uid)
+        if credits:
+            out["credits"] = credits["remaining"]
+            out["report"] += "；当前积分余额 %s" % credits["remaining"]
+        return 0, out
     if today.get("status") != 2:
         return 0, {"result": "INACTIVE", "report": "今日不可领取（%s）" % streak_txt}
 
@@ -603,9 +655,14 @@ def checkin(claim=False):
     if cdata.get("claim_result") in (1, 2):
         result = "CLAIMED" if cdata.get("claim_result") == 1 else "ALREADY"
         verb = "成功领取" if result == "CLAIMED" else "今日已领过"
-        return 0, {"result": result,
-                   "report": "%s %s 积分（%s）" % (verb, cdata.get("points"), streak_txt),
-                   "day_no": cdata.get("day_no"), "points": cdata.get("points")}
+        out = {"result": result,
+               "report": "%s %s 积分（%s）" % (verb, cdata.get("points"), streak_txt),
+               "day_no": cdata.get("day_no"), "points": cdata.get("points")}
+        credits = credit_details(token, kind, uid)
+        if credits:
+            out["credits"] = credits["remaining"]
+            out["report"] += "；当前积分余额 %s" % credits["remaining"]
+        return 0, out
     return 1, {"result": "ERROR", "report": "领取失败：%s（HTTP %s）" % (
         cbase.get("status_msg") or json.dumps(cbody, ensure_ascii=False)[:120], ccode)}
 

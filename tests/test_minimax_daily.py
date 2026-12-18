@@ -65,11 +65,14 @@ class MiniMaxDailyTests(unittest.TestCase):
 
         with mock.patch.object(MODULE, "get_bearer_token", return_value=("token", "oauth")), \
                 mock.patch.object(MODULE, "real_user_id", return_value="1"), \
+                mock.patch.object(MODULE, "credit_details", return_value={"remaining": 1234, "count": 2}), \
                 mock.patch.object(MODULE, "signed_request", side_effect=fake_request):
             code, out = MODULE.checkin(claim=True)
 
         self.assertEqual(0, code)
         self.assertEqual("ALREADY", out["result"])
+        self.assertEqual(1234, out["credits"])
+        self.assertIn("当前积分余额 1234", out["report"])
         self.assertEqual(["/minimax-cloud/api/v1/signin/status"], calls)
 
     def test_status_mode_never_claims(self):
@@ -104,12 +107,14 @@ class MiniMaxDailyTests(unittest.TestCase):
 
         with mock.patch.object(MODULE, "get_bearer_token", return_value=("token", "oauth")), \
                 mock.patch.object(MODULE, "real_user_id", return_value="1"), \
+                mock.patch.object(MODULE, "credit_details", return_value={"remaining": 2400, "count": 3}), \
                 mock.patch.object(MODULE, "signed_request", side_effect=fake_request):
             code, out = MODULE.checkin(claim=True)
 
         self.assertEqual(0, code)
         self.assertEqual("CLAIMED", out["result"])
         self.assertEqual(1000, out["points"])
+        self.assertEqual(2400, out["credits"])
         self.assertEqual("/minimax-cloud/api/v1/signin/claim", calls[-1])
 
     def test_claim_idempotent_result_is_already(self):
@@ -122,10 +127,33 @@ class MiniMaxDailyTests(unittest.TestCase):
         ]
         with mock.patch.object(MODULE, "get_bearer_token", return_value=("token", "oauth")), \
                 mock.patch.object(MODULE, "real_user_id", return_value="1"), \
+                mock.patch.object(MODULE, "credit_details", return_value={"remaining": 400, "count": 1}), \
                 mock.patch.object(MODULE, "signed_request", side_effect=responses):
             code, out = MODULE.checkin(claim=True)
         self.assertEqual(0, code)
         self.assertEqual("ALREADY", out["result"])
+        self.assertEqual(400, out["credits"])
+
+    def test_credit_details_sums_active_remaining(self):
+        now = int(__import__("time").time() * 1000)
+        with mock.patch.object(
+            MODULE,
+            "signed_request",
+            return_value=(
+                200,
+                {
+                    "details": [
+                        {"expire_at_ms": now + 3600000, "remaining_amount": 400},
+                        {"expire_at_ms": now + 7200000, "remaining_amount": 1000},
+                        {"expire_at_ms": now - 1000, "remaining_amount": 9999},
+                    ],
+                    "total_count": 3,
+                },
+            ),
+        ):
+            result = MODULE.credit_details("token", "oauth", "1")
+        self.assertEqual(1400, result["remaining"])
+        self.assertEqual(2, result["count"])
 
     def test_expired_session_is_visible(self):
         with mock.patch.object(MODULE, "get_bearer_token", return_value=("token", "oauth")), \

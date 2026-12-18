@@ -41,9 +41,9 @@
 
 | 维度 | 说明 |
 | :--- | :--- |
-| **做什么** | 读取 MiniMax Code 登录凭据，自动续期访问令牌，查询签到状态并领取当日积分。 |
+| **做什么** | 读取 MiniMax Code 登录凭据，自动续期访问令牌，查询签到状态并领取当日积分，同时回读积分明细余额。 |
 | **输入** | MiniMax `auth.json`，或旧版 MiniMax leveldb 目录；支持国内版与国际版站点。 |
-| **输出** | 单行 JSON，包含 `CLAIMED`、`ALREADY`、`PENDING`、`NO_SESSION` 等状态，以及积分和连签天数。 |
+| **输出** | 单行 JSON，包含 `CLAIMED`、`ALREADY`、`PENDING`、`NO_SESSION` 等状态，以及积分、连签天数和当前积分余额。 |
 | **部署** | 青龙面板、GitHub Actions、Windows / Linux 本地运行。 |
 | **依赖** | Python 3.8+，主流程仅使用标准库。 |
 | **成功判据** | 服务端状态为今日已签，或领取回执明确返回 `claim_result=1/2`；单个 HTTP 200 不算成功。 |
