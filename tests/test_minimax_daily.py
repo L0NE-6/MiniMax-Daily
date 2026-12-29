@@ -164,6 +164,56 @@ class MiniMaxDailyTests(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertEqual("NO_SESSION", out["result"])
 
+    def test_checkin_sends_timezone_id_for_status_and_claim(self):
+        calls = []
+
+        def fake_request(path, *args, **kwargs):
+            calls.append((path, kwargs.get("extra_params")))
+            if path.endswith("/signin/status"):
+                return 200, STATUS_PENDING
+            return 200, {
+                "base_resp": {"status_code": 0},
+                "data": {"claim_result": 1, "points": 400, "day_no": 2},
+            }
+
+        with mock.patch.dict(MODULE.os.environ, {}, clear=True), \
+                mock.patch.object(MODULE, "get_bearer_token", return_value=("token", "oauth")), \
+                mock.patch.object(MODULE, "real_user_id", return_value="1"), \
+                mock.patch.object(MODULE, "credit_details", return_value=None), \
+                mock.patch.object(MODULE, "signed_request", side_effect=fake_request):
+            code, out = MODULE.checkin(claim=True)
+        self.assertEqual(0, code)
+        self.assertEqual("CLAIMED", out["result"])
+        self.assertEqual(2, len(calls))
+        for _path, extra in calls:
+            self.assertEqual([("timezone_id", "Asia/Shanghai")], extra)
+
+    def test_timezone_id_env_override(self):
+        with mock.patch.dict(MODULE.os.environ, {"MINIMAX_TIMEZONE_ID": "UTC"}, clear=True):
+            self.assertEqual("UTC", MODULE.timezone_id())
+        with mock.patch.dict(MODULE.os.environ, {}, clear=True):
+            self.assertEqual("Asia/Shanghai", MODULE.timezone_id())
+
+    def test_global_paid_only_code_is_inactive(self):
+        with mock.patch.object(MODULE, "get_bearer_token", return_value=("token", "oauth")), \
+                mock.patch.object(MODULE, "real_user_id", return_value="1"), \
+                mock.patch.object(MODULE, "signed_request", return_value=(
+                    500, {"base_resp": {"status_code": 1406011050, "status_msg": "paid plan required"}})):
+            code, out = MODULE.checkin(claim=True)
+        self.assertEqual(0, code)
+        self.assertEqual("INACTIVE", out["result"])
+        self.assertIn("1406011050", out["report"])
+
+    def test_global_unavailable_code_is_inactive(self):
+        with mock.patch.object(MODULE, "get_bearer_token", return_value=("token", "oauth")), \
+                mock.patch.object(MODULE, "real_user_id", return_value="1"), \
+                mock.patch.object(MODULE, "signed_request", return_value=(
+                    200, {"base_resp": {"status_code": 1406010471}})):
+            code, out = MODULE.checkin(claim=True)
+        self.assertEqual(0, code)
+        self.assertEqual("INACTIVE", out["result"])
+        self.assertIn("1406010471", out["report"])
+
 
 if __name__ == "__main__":
     unittest.main()

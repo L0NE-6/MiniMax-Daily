@@ -106,6 +106,16 @@ REQUEST_TIMEOUT = 20
 LOCK_STALE_SEC = 30
 # 桌面端实际使用的 UA（客户端 api 日志里的真实值）
 DESKTOP_VERSION = os.environ.get("MINIMAX_DESKTOP_VERSION", "3.1.6")
+TIMEZONE_ENV = "MINIMAX_TIMEZONE_ID"
+DEFAULT_TIMEZONE_ID = "Asia/Shanghai"
+# 国际站签到限制：1406011050 需有效付费套餐；1406010471 当前账号暂不可领
+GLOBAL_CHECKIN_INELIGIBLE_CODES = (1406011050, 1406010471)
+
+
+def timezone_id():
+    """IANA timezone name required by the signin endpoints (default Asia/Shanghai)."""
+    value = os.environ.get(TIMEZONE_ENV, "").strip()
+    return value or DEFAULT_TIMEZONE_ID
 
 
 def emit(out):
@@ -611,12 +621,20 @@ def checkin(claim=False):
             "请打开 MiniMax Code 客户端重新登录")}
     uid = real_user_id(token, kind)
 
-    scode, sbody = signed_request("/minimax-cloud/api/v1/signin/status", token, kind, uid)
+    tz = timezone_id()
+    scode, sbody = signed_request(
+        "/minimax-cloud/api/v1/signin/status", token, kind, uid,
+        extra_params=[("timezone_id", tz)],
+    )
     if scode == -1:
         return 1, {"result": "NETWORK", "report": "网络不可达，签到跳过（%s）" % (sbody.get("error") or "")}
     base = sbody.get("base_resp") or {} if isinstance(sbody, dict) else {}
     if base.get("status_code") == 1022100011 or scode in (401, 403):
         return 1, {"result": "NO_SESSION", "report": "登录态已失效，请打开 MiniMax Code 客户端重新登录"}
+    if base.get("status_code") in GLOBAL_CHECKIN_INELIGIBLE_CODES:
+        detail = base.get("status_msg")
+        return 0, {"result": "INACTIVE", "report": "当前账号不可领取每日签到积分（%s%s）" % (
+            base.get("status_code"), "：" + detail if detail else "")}
     if base.get("status_code") not in (0, None) or not isinstance(sbody.get("data"), dict):
         return 1, {"result": "ERROR", "report": "状态接口异常：%s（HTTP %s）" % (
             base.get("status_msg") or base.get("status_code"), scode)}
@@ -643,14 +661,20 @@ def checkin(claim=False):
         return 0, {"result": "PENDING", "report": "今日可领 %s 积分（%s）" % (
             today.get("points"), streak_txt)}
 
-    ccode, cbody = signed_request("/minimax-cloud/api/v1/signin/claim", token, kind, uid,
-                                  method="POST", body="{}")
+    ccode, cbody = signed_request(
+        "/minimax-cloud/api/v1/signin/claim", token, kind, uid,
+        method="POST", body="{}", extra_params=[("timezone_id", tz)],
+    )
     if ccode == -1:
         return 1, {"result": "NETWORK", "report": "领取请求未能送达，下次自动重试"}
     cdata = (cbody.get("data") or {}) if isinstance(cbody, dict) else {}
     cbase = (cbody.get("base_resp") or {}) if isinstance(cbody, dict) else {}
     if cbase.get("status_code") == 1022100011 or ccode in (401, 403):
         return 1, {"result": "NO_SESSION", "report": "登录态已失效，请打开 MiniMax Code 客户端重新登录"}
+    if cbase.get("status_code") in GLOBAL_CHECKIN_INELIGIBLE_CODES:
+        detail = cbase.get("status_msg")
+        return 0, {"result": "INACTIVE", "report": "当前账号不可领取每日签到积分（%s%s）" % (
+            cbase.get("status_code"), "：" + detail if detail else "")}
     # claim_result: 1=已领取, 2=今日已领过（幂等，按 ALREADY 处理）
     if cdata.get("claim_result") in (1, 2):
         result = "CLAIMED" if cdata.get("claim_result") == 1 else "ALREADY"

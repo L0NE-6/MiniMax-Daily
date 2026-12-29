@@ -6,7 +6,7 @@
 
 **MiniMax Code 每日签到 · 凭据自动续期 · 单文件运行 · 青龙与 GitHub Actions 友好**
 
-> **L0NE-6 原创维护** · 当前版本：**v1.1.0**（2026-11-24）
+> **L0NE-6 原创维护** · 当前版本：**v1.2.0**（2026-12-29）
 
 [简体中文](README.md) · [English](docs/README.en.md) · [繁體中文](docs/README.zh-Hant.md) · [日本語](docs/README.ja.md) · [한국어](docs/README.ko.md) · [Português (BR)](docs/README.pt-BR.md)
 
@@ -186,6 +186,7 @@ task minimax_daily.py auto
 | `MINIMAX_DESKTOP_VERSION` | 可选 | `3.1.6` | 请求头中的 MiniMax 桌面端版本。仅在协议版本需要覆盖时设置。 |
 | `MINIMAX_SITE` | 可选 | `cn` | `cn` 国内版，`global` 国际版；两站令牌不通用。 |
 | `MINIMAX_REAL_USER_ID` | 可选 | 自动读取 | 账号 `realUserID` 覆盖值；自动读取失败时使用。 |
+| `MINIMAX_TIMEZONE_ID` | 可选 | `Asia/Shanghai` | 签到接口必填的 IANA 时区名；用于决定「今天」并参与签名。 |
 
 环境变量只保存路径或版本，不应把 Token 原文写进命令历史、README 或日志。
 
@@ -217,7 +218,7 @@ python minimax_daily.py login
 | `CLAIMED` | ✅ | 本轮领取回执为 `claim_result=1` |
 | `ALREADY` | ✅ | 今日已签到，或领取回执为 `claim_result=2` |
 | `PENDING` | ✅ | 查询模式确认今日可领取，未执行 claim |
-| `INACTIVE` | ❌ | 活动未开启、今日项不存在或不可领取 |
+| `INACTIVE` | ❌ | 活动未开启、今日项不存在或不可领取；国际站付费限定 / 暂不可领也归此类 |
 | `NO_AUTH` | ❌ | 国内/国际对应区域没有可用登录凭据 |
 | `NO_SESSION` | ❌ | 登录态失效，需要重新登录 |
 | `NETWORK` | ❌ | 网络不可达或请求未送达 |
@@ -328,7 +329,7 @@ ruff check .
 
 ## 📦 版本与发布
 
-- 当前版本：`v1.1.0`（2026-11-24）；
+- 当前版本：`v1.2.0`（2026-12-29）；
 - 每次站点协议、OAuth 行为或签到字段变化单独发布版本；
 - Release 附带完整 ZIP、单文件脚本和 `SHA256SUMS.txt`；
 - 公开包不包含 `auth.json`、Access Token、Refresh Token、JWT 或运行日志。
